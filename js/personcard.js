@@ -23,7 +23,11 @@ window.NYDPerson = (function(){
     if(loaded) return loaded;
     var R = N.sbRead;
     loaded = !R ? Promise.resolve() : Promise.all([
-      R.from('members').select('*').then(function(r){ return r.error ? [] : r.data || []; }, function(){ return []; }),
+      // 이름이 공개된 회원만 담긴 공개본 (없으면 예전 방식)
+      R.from('site_settings').select('value').eq('key', 'members_public').then(function(r){
+        if(!r.error && r.data && r.data.length) return N.parseList(r.data[0].value);
+        return R.from('members').select('*').then(function(r2){ return r2.error ? [] : r2.data || []; }, function(){ return []; });
+      }, function(){ return []; }),
       R.from('member_contacts').select('member_id,phone').then(function(r){ return r.error ? [] : r.data || []; }, function(){ return []; })
     ]).then(function(res){
       var phones = {};
@@ -49,7 +53,8 @@ window.NYDPerson = (function(){
           (p.role ? '<span class="pc-role">' + esc(p.role) + '</span>' : '') +
           (p.group ? '<span class="pc-group">' + esc(p.group) + '</span>' : '') + '</span>' +
         '<button type="button" class="pc-close" aria-label="닫기">×</button></div>' +
-      (rows.length ? '<dl class="pc-rows">' + rows.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>'
+      (N.isMasked(p.name) ? '<p class="pc-empty">이름과 정보를 공개하지 않은 회원입니다.</p>' :
+       rows.length ? '<dl class="pc-rows">' + rows.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>'
                    : '<p class="pc-empty">등록된 추가 정보가 없습니다.</p>');
   }
   function ensureCard(){

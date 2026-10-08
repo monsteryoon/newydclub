@@ -276,7 +276,7 @@
       function(){ applyTexts(st); }, function(){ applyHeroButton(st); }, function(){ applyHeroSlides(st); },
       function(){ applyMarquee(st); }, function(){ applySong(st); }, function(){ applyProgress(st); },
       function(){ applyInvitePopup(st); }, function(){ applyFounding(st); }, function(){ setupContactPopup(st); },
-      function(){ setupCountdown(st); }, function(){ applyOrgBadges(st); }, function(){ renderOrg(st, res[1]); },
+      function(){ setupCountdown(st); }, function(){ applyOrgBadges(st); }, function(){ var pub = N.parseList(st.org_public); renderOrg(st, st.org_public ? pub : res[1]); },
       function(){ renderGallery(st, res[2]); }, function(){ linkActivities(st, res[2]); }
     ];
     // 한 부분에 문제가 생겨도 나머지는 계속 반영

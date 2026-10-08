@@ -160,7 +160,12 @@
     return out;
   }
 
+  // 비공개 회원 이름 가리기: 김철수 → 김**
+  function maskName(n){ n = String(n || '').trim(); return n ? n.charAt(0) + '**' : n; }
+  function isMasked(n){ return /\*\*$/.test(String(n || '')); }
+
   window.NYD = {
+    maskName: maskName, isMasked: isMasked,
     unitGroupName: unitGroupName, orgPeople: orgPeople,
     defaultOrgGroups: defaultOrgGroups, orgGroups: orgGroups, splitNames: splitNames, parseList: parseList, albumIdFromUrl: albumIdFromUrl,
     sb: sb, sbRead: sbRead, ready: ready, BOARDS: BOARDS,

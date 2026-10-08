@@ -104,6 +104,7 @@
       var adm = await sb.rpc('is_site_admin');
       if(!adm.error && adm.data === false) $('notAdminWarning').style.display = '';
     }
+    publishQuietly();   // 홈페이지 공개본을 최신 상태로
     var t = (location.hash || '').replace('#', '');
     openTab(['home','albums','board','org','members'].indexOf(t) >= 0 ? t : 'home');
   }
@@ -778,6 +779,47 @@
   });
 
   /* ======================================================================
+     공개본 만들기 — 홈페이지는 이것만 읽습니다 (원본 명단·조직도는 관리자 전용)
+     - 직책자(회장·임원·위원장·지회장 등)와 "이름공개"에 동의한 회원: 이름·정보 그대로
+     - 그 밖의 회원: 조직도에는 "김**"처럼 성만, 회원검색·회원카드에는 나오지 않음
+     ====================================================================== */
+  async function publishPublic(){
+    var st = {}, sr = await sb.from('site_settings').select('key,value').eq('key', 'org_groups');
+    (sr.data || []).forEach(function(r){ st[r.key] = r.value; });
+    var groups = N.orgGroups(st), gByKey = {};
+    groups.forEach(function(g){ gByKey[g.key] = g; });
+    var units = await must(sb.from('org_units').select('*').order('sort', {ascending:true}));
+    var mem = await must(sb.from('members').select('*').order('sort', {ascending:true}));
+    var byKey = {};
+    mem.forEach(function(m){ byKey[pkey(m)] = m; });
+    function shown(name, group, role){
+      if(role && role !== '회원') return true;
+      var m = byKey[String(name).trim() + '|' + String(group).trim()];
+      return !!(m && (m.name_public === true || (m.role && m.role !== '회원')));
+    }
+    var orgPublic = units.map(function(u){
+      var g = gByKey[u.section] || { type:'cards' }, grp = N.unitGroupName(u, g);
+      var c = { id:u.id, section:u.section, tier:u.tier, title:u.title, leader:u.leader, members:u.members, featured:u.featured, wide:u.wide, sort:u.sort };
+      if(g.type !== 'leader') c.members = N.splitNames(u.members).map(function(n){ return shown(n, grp, '회원') ? n : N.maskName(n); }).join(', ');
+      return c;
+    });
+    var people = mem.filter(function(m){ return String(m.name || '').trim() && shown(m.name, m.group, m.role); })
+      .map(function(m){ return { id:m.id, name:m.name, role:m.role, group:m.group, business:m.business || '', region:m.region || '', photo_url:m.photo_url || '' }; });
+    // 조직도의 직책자인데 명단에 아직 없는 사람도 검색되게
+    var seen = {}; people.forEach(function(p){ seen[pkey(p)] = true; });
+    N.orgPeople(groups, units).forEach(function(p){
+      if(p.role !== '회원' && !seen[pkey(p)]){ seen[pkey(p)] = true; people.push({ name:p.name, role:p.role, group:p.group, business:'', region:'', photo_url:'' }); }
+    });
+    var now = new Date().toISOString();
+    await must(sb.from('site_settings').upsert([
+      { key:'org_public', value:JSON.stringify(orgPublic), updated_at:now },
+      { key:'members_public', value:JSON.stringify(people), updated_at:now }
+    ], { onConflict:'key' }));
+    return { total: mem.length, shown: people.length };
+  }
+  async function publishQuietly(){ try{ await publishPublic(); }catch(e){ console.error('공개본 생성 실패', e); } }
+
+  /* ======================================================================
      4. 조직도 — 그룹(회장단·지회·위원회…) > 조직 > 회원
      ====================================================================== */
   var orgGroupsList = [], orgUnits = [], orgOriginal = '', orgDeleted = [], orgOpen = {}, orgKeySeq = 0;
@@ -1045,6 +1087,7 @@
       if(r.kept) msg += ' (업체 정보가 있는 ' + r.kept + '명은 회원 명단에 남겨 두었습니다)';
     }catch(e){ console.error(e); msg += ' (회원 명단 반영은 실패했습니다: ' + errText(e) + ')'; }
     orgPeopleAtLoad = peopleNow;
+    try{ await publishPublic(); }catch(e){ console.error(e); msg += ' (홈페이지 공개본 갱신 실패: ' + errText(e) + ')'; }
     renderOrg(); markOrg();
     toast(msg);
   };
@@ -1054,14 +1097,23 @@
      5. 회원 명단
      ====================================================================== */
   var members = [], membersOriginal = '[]', membersDeleted = [], cardReady = true, contactIds = [], photoTarget = null;
-  var MEMBER_COLS = ['id','name','role','group','business','sort','photo_url','region'];
-  function memberRow(m){ var o = {}; MEMBER_COLS.forEach(function(k){ if(k in m && (cardReady || (k !== 'photo_url' && k !== 'region'))) o[k] = m[k]; }); return o; }
+  var privacyReady = true;
+  var MEMBER_COLS = ['id','name','role','group','business','sort','photo_url','region','name_public'];
+  function memberRow(m){ var o = {}; MEMBER_COLS.forEach(function(k){
+    if(!(k in m)) return;
+    if(!cardReady && (k === 'photo_url' || k === 'region')) return;
+    if(!privacyReady && k === 'name_public') return;
+    o[k] = k === 'name_public' ? !!m[k] : m[k];
+  }); return o; }
   loaders.members = async function(){
     try{
       members = await must(sb.from('members').select('*').order('sort', {ascending:true}));
       // 회원카드 칸(사진·지역)과 연락처 테이블이 준비됐는지 확인
       var cr = await sb.from('member_contacts').select('member_id,phone,phone_public');
       cardReady = !cr.error && (!members.length || 'photo_url' in members[0]);
+      privacyReady = !members.length || 'name_public' in members[0];
+      members.forEach(function(m){ m.name_public = !!m.name_public; });
+      $('privacySetupWarn').style.display = privacyReady ? 'none' : '';
       $('cardSetupWarn').style.display = cardReady ? 'none' : '';
       var contacts = {};
       (cr.data || []).forEach(function(c){ contacts[c.member_id] = c; });
@@ -1100,7 +1152,9 @@
       var photo = N.safeUrl(m.photo_url);
       return '<tr data-i="' + i + '">' +
         '<td class="c"><button type="button" class="m-photo' + (photo ? ' has' : '') + '" data-mphoto title="사진 올리기"' + (photo ? ' style="background-image:url(&quot;' + esc(photo) + '&quot;)"' : '') + '>' + (photo ? '' : '+') + '</button></td>' +
-        cell('name') + cell('role') + cell('group') + cell('region', '예: 영해면') + cell('phone', '010-') +
+        cell('name') + cell('role') + cell('group') +
+        '<td class="c">' + (m.role && m.role !== '회원' ? '<span class="hint" style="margin:0;" title="직책자는 항상 이름이 보입니다">직책</span>' : '<input type="checkbox" data-mf="name_public"' + (m.name_public ? ' checked' : '') + ' title="이름·정보 공개 (본인 동의)" style="width:18px; height:18px; accent-color:var(--sea);">') + '</td>' +
+        cell('region', '예: 영해면') + cell('phone', '010-') +
         '<td class="c"><input type="checkbox" data-mf="phone_public"' + (m.phone_public ? ' checked' : '') + ' title="홈페이지에 전화번호 공개" style="width:18px; height:18px; accent-color:var(--crab);"></td>' +
         cell('business') + '<td><button type="button" class="btn-mini danger" data-mdel>삭제</button></td></tr>';
     }).join('') || '<tr><td colspan="5"><p class="hint" style="padding:12px;">해당하는 회원이 없습니다.</p></td></tr>';
@@ -1116,7 +1170,7 @@
   });
   $('memberRows').addEventListener('change', function(e){
     if(e.target.type !== 'checkbox') return;
-    var tr = e.target.closest('[data-i]'); members[+tr.dataset.i].phone_public = e.target.checked; markMembers();
+    var tr = e.target.closest('[data-i]'); members[+tr.dataset.i][e.target.dataset.mf] = e.target.checked; markMembers();
   });
   // 사진 올리기 (정사각형에 가깝게 작게 줄여서)
   pickFiles($('memberPhotoInput'), async function(files){
@@ -1167,6 +1221,8 @@
     var msg = '회원 명단을 저장했습니다.';
     try{ var n = await syncOrgFromMembers(before, list, deletedIds); if(n) msg += ' 조직도에도 ' + n + '곳 반영했습니다.'; }
     catch(e){ console.error(e); msg += ' (조직도 반영은 실패했습니다: ' + errText(e) + ')'; }
+    try{ var pr = await publishPublic(); msg += ' 홈페이지에는 ' + pr.shown + '명이 이름 공개로 보입니다.'; }
+    catch(e){ console.error(e); msg += ' (홈페이지 공개본 갱신 실패: ' + errText(e) + ')'; }
     toast(msg);
   };
   /* 회원 명단에서 일반 회원(직책 '회원')을 추가·삭제·소속 변경하면 조직도의 해당 조직 회원에도 반영 */
