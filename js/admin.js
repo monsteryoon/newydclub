@@ -790,12 +790,15 @@
     groups.forEach(function(g){ gByKey[g.key] = g; });
     var units = await must(sb.from('org_units').select('*').order('sort', {ascending:true}));
     var mem = await must(sb.from('members').select('*').order('sort', {ascending:true}));
-    var byKey = {};
+    var byKey = {}, orgRole = {};
     mem.forEach(function(m){ byKey[pkey(m)] = m; });
+    // 조직도에 있는 사람의 직책은 조직도가 기준 (명단 직책이 엇갈려 있어도)
+    N.orgPeople(groups, units).forEach(function(p){ var k = pkey(p); if(!orgRole[k] || p.role !== '회원') orgRole[k] = p.role; });
     function shown(name, group, role){
-      if(role && role !== '회원') return true;
-      var m = byKey[String(name).trim() + '|' + String(group).trim()];
-      return !!(m && (m.name_public === true || (m.role && m.role !== '회원')));
+      var k = String(name).trim() + '|' + String(group).trim(), m = byKey[k];
+      var r = orgRole[k] || role || (m && m.role) || '회원';
+      if(r !== '회원') return true;
+      return !!(m && m.name_public === true);
     }
     var orgPublic = units.map(function(u){
       var g = gByKey[u.section] || { type:'cards' }, grp = N.unitGroupName(u, g);
@@ -803,8 +806,8 @@
       if(g.type !== 'leader') c.members = N.splitNames(u.members).map(function(n){ return shown(n, grp, '회원') ? n : N.maskName(n); }).join(', ');
       return c;
     });
-    var people = mem.filter(function(m){ return String(m.name || '').trim() && shown(m.name, m.group, m.role); })
-      .map(function(m){ return { id:m.id, name:m.name, role:m.role, group:m.group, business:m.business || '', region:m.region || '', photo_url:m.photo_url || '' }; });
+    var people = mem.filter(function(m){ return String(m.name || '').trim() && shown(m.name, m.group, orgRole[pkey(m)] || m.role); })
+      .map(function(m){ return { id:m.id, name:m.name, role:orgRole[pkey(m)] || m.role, group:m.group, business:m.business || '', region:m.region || '', photo_url:m.photo_url || '' }; });
     // 조직도의 직책자인데 명단에 아직 없는 사람도 검색되게
     var seen = {}; people.forEach(function(p){ seen[pkey(p)] = true; });
     N.orgPeople(groups, units).forEach(function(p){
@@ -874,8 +877,8 @@
     after.forEach(function(p){
       var k = pkey(p), r = byKey[k];
       if(r){
-        var old = beforeK[k];
-        if(old && old.role !== p.role && r.role !== p.role) updates[r.id] = Object.assign({}, r, { role:p.role });
+        // 조직도가 기준: 명단의 직책이 조직도와 다르면 조직도에 맞춤
+        if(r.role !== p.role) updates[r.id] = Object.assign({}, r, { role:p.role });
         return;
       }
       var from = (removedByName[p.name] || []).shift(), fr = from && byKey[pkey(from)];
