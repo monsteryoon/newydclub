@@ -265,3 +265,11 @@ button.member-chip.person:hover, button.member-chip.person:focus-visible{border-
 .m-photo{width:36px; height:36px; border-radius:50%; border:1px dashed var(--line); background:var(--mist) center/cover no-repeat; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:11px; color:var(--ink-soft); padding:0;}
 .m-photo.has{border-style:solid;}
 .member-edit-table td.c{text-align:center;}
+
+/* ---------- 연합회 로고 ---------- */
+.brand-mark{background:#fff !important; box-shadow:0 2px 8px -2px rgba(0,0,0,0.25); overflow:hidden;}
+.brand-mark img{width:86%; height:auto; display:block;}
+.site-header .brand-mark{width:44px; height:44px;}
+.footer-logo{display:block; width:180px; height:auto; margin-bottom:6px;}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .footer-logo{background:#fff; border-radius:8px; padding:8px;} }
+:root[data-theme="dark"] .footer-logo{background:#fff; border-radius:8px; padding:8px;}
