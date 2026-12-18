@@ -613,7 +613,7 @@
       <div class="wrap">
         <span class="notice-pin">
           <span class="badge">공지</span>
-          <span data-edit="notice_pin_text" data-edit-label="공지 띠 고정 문구" data-edit-group="③ 공지 띠 · 팝업">뉴영덕연합회 창립총회 및 취임식 개최 안내 (2026.09.17 목 17:30 · 칠보산 웨딩홀)</span>
+          <span id="noticePinText" data-edit="notice_pin_text" data-edit-label="공지 띠 문구 (공지사항이 없을 때만 표시)" data-edit-group="③ 공지 띠 · 팝업">뉴영덕연합회 창립총회 및 취임식 개최 안내 (2026.09.17 목 17:30 · 칠보산 웨딩홀)</span>
           <button id="noticeInviteBtn" type="button">초대장 보기</button>
         </span>
         <ul class="notice-list">
@@ -1093,7 +1093,17 @@
   if(sb && noticeTickerList){
     sb.from('notices').select('*').order('created_at', {ascending:false}).limit(5).then(function(result){
       if(result.error || !result.data || result.data.length === 0) return;
-      noticeTickerList.innerHTML = result.data.map(function(n){
+      // 가장 최근 공지를 '공지' 띠 맨 앞에 표시
+      var latest = result.data[0];
+      var pin = document.getElementById('noticePinText');
+      if(pin){
+        pin.removeAttribute('data-edit');
+        pin.innerHTML = '<a href="notice.html" style="color:inherit">'+escapeHtml(latest.title)+'</a>';
+      }
+      var ib = document.getElementById('noticeInviteBtn');
+      if(ib) ib.style.display = 'none';
+      var rest = result.data.slice(1);
+      noticeTickerList.innerHTML = rest.map(function(n){
         return '<li class="notice-item"><a href="notice.html">'+escapeHtml(n.title)+'</a><span class="d">'+formatDate(n.created_at)+'</span></li>';
       }).join('');
     });
